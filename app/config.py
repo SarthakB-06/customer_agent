@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     # LLM
     google_api_key: str = ""
     llm_model: str = "gemini-2.5-flash"
+    llm_provider: str = "groq"          # gemini | groq | ollama
+    llm_max_retries: int = 0   
+    groq_api_key: str = ""
+    ollama_base_url: str = "http://localhost:11434"
 
     price_in_per_mtok: float = 0.30
     price_out_per_mtok: float = 2.50

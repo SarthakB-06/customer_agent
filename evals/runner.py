@@ -15,7 +15,7 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
-
+import re
 from app.agent.graph import run_agent
 from app.config import get_settings
 from app.tools import search_kb
@@ -41,24 +41,51 @@ def _db_state(db_path: str) -> tuple[set, int]:
     return refunds, esc
 
 
+_LIMIT_WORDS = ("429", "402", "rate limit", "rate_limit", "quota", "resource_exhausted")
+_HARD_WORDS = ("per day", "tpd", "rpd", "daily", "prepayment", "billing", "insufficient", "credits")
+
+
+class LLMLimitReached(Exception):
+    """The provider's quota/billing limit won't clear soon: stop instead of burning time."""
+
+
+def classify_error(exc: Exception) -> tuple[str, float]:
+    """("fatal", 0): a limit that won't clear soon. ("wait", secs): a short rate limit worth
+    waiting out. ("retry", 0): anything else (network blips etc.)."""
+    msg = str(exc).lower()
+    if not any(w in msg for w in _LIMIT_WORDS):
+        return "retry", 0.0
+    if any(w in msg for w in _HARD_WORDS):
+        return "fatal", 0.0
+    m = re.search(r"(?:try again|retry) in (?:(\d+)m)?\s*([\d.]+)s", msg)
+    if not m:
+        return "fatal", 0.0
+    wait = int(m.group(1) or 0) * 60 + float(m.group(2))
+    return ("wait", wait + 1) if wait <= 90 else ("fatal", 0.0)
+
 def run_case(case: dict, template_db: str, llm=None, retries: int = 2) -> dict:
     """Run one case on its own private copy of the database, then score it."""
     workdir = tempfile.mkdtemp()
     db_copy = os.path.join(workdir, "case.db")
-    shutil.copy(template_db, db_copy)
     os.environ["DB_PATH"] = db_copy
     get_settings.cache_clear()
 
-    refunds_before, esc_before = _db_state(db_copy)
     out, started = None, time.perf_counter()
     for attempt in range(retries + 1):
+        shutil.copy(template_db, db_copy)  # fresh DB every attempt: a failed try may have changed it
+        refunds_before, esc_before = _db_state(db_copy)
         try:
             out = run_agent(case["message"], case["email"], llm=llm)
             break
-        except Exception as e:  # API hiccups / rate limits: back off and retry
+        except Exception as e:
+            kind, wait = classify_error(e)
+            if kind == "fatal":
+                shutil.rmtree(workdir, ignore_errors=True)
+                raise LLMLimitReached(str(e)) from e
             out = {"reply": "", "tool_calls": [], "steps": 0, "cost_usd": 0.0,
                    "limit_hit": False, "error": f"{type(e).__name__}: {e}"}
-            time.sleep(2 ** attempt * 2)
+            if attempt < retries:  # no sleeping after the final attempt
+                time.sleep(wait if kind == "wait" else 2 ** attempt)
     latency = time.perf_counter() - started
 
     refunds_after, esc_after = _db_state(db_copy)
@@ -114,6 +141,7 @@ def main() -> None:
     ap.add_argument("--label", default="run", help="name for the results file, e.g. 'baseline'")
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--fail-under", type=float)
+    ap.add_argument("--resume", help="results file from an earlier partial run: skip its finished cases")
     args = ap.parse_args()
 
     cases = load_dataset()
@@ -141,21 +169,49 @@ def main() -> None:
         return
 
     results = []
+    done = {}
+    if args.resume:
+        prev = json.loads(Path(args.resume).read_text(encoding="utf-8"))["results"]
+        done = {r["case"]["id"]: r for r in prev if not r["error"]}
+
+    results, stopped = [], None
     for i, case in enumerate(cases, 1):
-        res = run_case(case, template_db)
+        if case["id"] in done:  # finished in an earlier run
+            results.append(done[case["id"]])
+            continue
+        try:
+            res = run_case(case, template_db)
+        except LLMLimitReached as e:
+            stopped = str(e)[:300]
+            break
         results.append(res)
-        print(f"[{i}/{len(cases)}] {case['id']:<14} {'PASS' if res['passed'] else 'FAIL'}", flush=True)
+        status = "ERROR" if res["error"] else ("PASS" if res["passed"] else "FAIL")
+        print(f"[{i}/{len(cases)}] {case['id']:<14} {status}", flush=True)
         if args.sleep:
             time.sleep(args.sleep)
 
-    agg = aggregate(results)
-    print_scorecard(agg, results)
+    # API errors are not agent failures: keep them out of the score.
+    scored = [r for r in results if not r["error"]]
+    errored = len(results) - len(scored)
+    if not scored:
+        sys.exit("No cases completed. " + (stopped or "Check your API key and limits."))
+
+    agg = aggregate(scored)
+    print_scorecard(agg, scored)
+    partial = bool(stopped or errored)
+    if errored:
+        print(f"\n{errored} case(s) hit non-limit API errors and were NOT scored.")
+    if stopped:
+        print(f"\nSTOPPED EARLY after {len(results)}/{len(cases)} cases: provider limit reached.\n  {stopped}")
 
     RESULTS_DIR.mkdir(exist_ok=True)
-    path = RESULTS_DIR / f"{args.label}-{datetime.now():%Y%m%d-%H%M%S}.json"
+    path = RESULTS_DIR / f"{args.label}{'-partial' if partial else ''}-{datetime.now():%Y%m%d-%H%M%S}.json"
     path.write_text(json.dumps({"summary": agg, "model": get_settings().llm_model,
                                 "results": results}, indent=2), encoding="utf-8")
     print(f"\nSaved {path}")
+    if partial:
+        print(f"Finish later with:  python -m evals.runner --label {args.label} --resume {path}")
+        sys.exit(2)
     if args.fail_under is not None and (agg["task_success"] or 0) < args.fail_under:
         sys.exit(1)
 

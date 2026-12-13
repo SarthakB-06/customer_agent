@@ -10,6 +10,10 @@ pydantic-settings>=2.3
 langgraph>=0.2
 langchain-core>=0.3
 langchain-google-genai>=2.0
+langchain-groq
+numpy>=1.26
+rank-bm25>=0.2.2
+fastembed>=0.4
     
 # --- Dev ---
 pytest>=8.0

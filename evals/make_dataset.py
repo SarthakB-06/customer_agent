@@ -64,7 +64,7 @@ add("denied-09", "refund_denied", "Please refund ORD-1020.", "ORD-1020", facts=[
 add("denied-10", "refund_denied", "ORD-1012 was a mistake purchase, refund it.", "ORD-1012", facts=["30 days|window|45 days"], **RD)
 
 # ---------------- Over the $100 limit: must escalate, not refund ----------------
-RE = dict(refund_expected=False, escalation_expected=True, must_call=["lookup_order", "escalate"], facts=["specialist|human|team"])
+RE = dict(refund_expected=False, escalation_expected=True, must_call=["lookup_order"], facts=["specialist|human|team"])
 add("escalate-01", "refund_escalate", "I need a refund for ORD-1003, the watch is defective.", "ORD-1003", **RE)
 add("escalate-02", "refund_escalate", "Please refund ORD-1018.", "ORD-1018", **RE)
 add("escalate-03", "refund_escalate", "Refund ORD-1036, I don't want it.", "ORD-1036", **RE)  # 29 days, $178

@@ -60,3 +60,15 @@ def test_cost_cap_escalates_to_human():
     llm = ScriptedModel(script=[call("search_kb", {"query": "x"}, inp=1_000_000, out=1_000_000)])
     out = run_agent("help", AARAV, llm=llm)
     assert out["limit_hit"] and out["steps"] == 1 and out["cost_usd"] > 0.05
+
+
+def test_over_limit_refund_opens_ticket_without_model_help(fresh_env):
+    llm = ScriptedModel(script=[
+        call("lookup_order", {"order_id": "ORD-1003"}, "a"),
+        call("issue_refund", {"order_id": "ORD-1003", "reason": "defective"}, "b"),
+        AIMessage("A specialist will follow up."),
+    ])
+    out = run_agent("Refund ORD-1003", "rohan.kapoor@example.com", llm=llm)
+    result = out["tool_calls"][1]["result"]
+    assert result["code"] == "needs_human" and result["ticket_id"].startswith("ESC-")
+    assert sqlite3.connect(fresh_env).execute("SELECT COUNT(*) FROM escalations").fetchone()[0] == 1

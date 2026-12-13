@@ -24,7 +24,15 @@ def make_tools(customer_email: str) -> list:
         """Refund a full order. Only call this after lookup_order shows the order is delivered
         and the customer asked for a refund. The system checks all policy rules itself and
         will refuse if the order is not eligible."""
-        return json.dumps(core.issue_refund(order_id, customer_email, reason))
+        result = core.issue_refund(order_id, customer_email, reason)
+        if result.get("code") == "needs_human":
+            # Don't rely on the model to follow up: open the ticket in code.
+            ticket = core.escalate(f"Refund over limit for {order_id}: {reason}", order_id)
+            result["ticket_id"] = ticket["ticket_id"]
+            result["error"] = ("Refunds above the limit need human review. A human specialist has "
+                               f"been notified (ticket {ticket['ticket_id']}) and will contact "
+                               "the customer within 1 business day.")
+        return json.dumps(result)
 
     @tool
     def search_kb(query: str) -> str:
