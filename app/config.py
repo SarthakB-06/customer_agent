@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-2.5-flash"
     llm_provider: str = "groq"          # gemini | groq | ollama
     llm_max_retries: int = 0   
+    llm_requests_per_minute: int = 9      # 0 = unlimited; set below your provider's limit
     groq_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
 
@@ -37,6 +38,16 @@ class Settings(BaseSettings):
     # Paths
     db_path: Path = ROOT_DIR / "data" / "orders.db"
     kb_dir: Path = ROOT_DIR / "data" / "kb"
+
+
+    # Retrieval
+    retriever: str = "hybrid"            # keyword | bm25 | hybrid
+    use_reranker: bool = False           # cross-encoder rerank on top of the chosen retriever
+    embed_model: str = "BAAI/bge-small-en-v1.5"
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    dense_min_score: float = 0.0         # drop dense hits below this cosine (0 = keep all)
+    rrf_pool: int = 10                   # how many hits each ranker contributes to fusion
+    rerank_candidates: int = 6           # how many fused hits the reranker re-scores
 
 
 @lru_cache

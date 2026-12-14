@@ -18,8 +18,8 @@ from pathlib import Path
 import re
 from app.agent.graph import run_agent
 from app.config import get_settings
-from app.tools import search_kb
 from app.tools.kb import _load_kb
+from evals.retrieval_eval import compare_variants, print_comparison, retrieval_eval
 from evals.metrics import aggregate, score_case
 
 DATASET = Path(__file__).parent / "dataset.jsonl"
@@ -42,7 +42,6 @@ def _db_state(db_path: str) -> tuple[set, int]:
 
 
 _LIMIT_WORDS = ("429", "402", "rate limit", "rate_limit", "quota", "resource_exhausted")
-_HARD_WORDS = ("per day", "tpd", "rpd", "daily", "prepayment", "billing", "insufficient", "credits")
 
 
 class LLMLimitReached(Exception):
@@ -50,18 +49,17 @@ class LLMLimitReached(Exception):
 
 
 def classify_error(exc: Exception) -> tuple[str, float]:
-    """("fatal", 0): a limit that won't clear soon. ("wait", secs): a short rate limit worth
-    waiting out. ("retry", 0): anything else (network blips etc.)."""
+    """("fatal", 0): a limit that won't clear soon. ("wait", secs): short rate limit, wait it out.
+    ("retry", 0): anything else (network blips etc.)."""
     msg = str(exc).lower()
     if not any(w in msg for w in _LIMIT_WORDS):
         return "retry", 0.0
-    if any(w in msg for w in _HARD_WORDS):
-        return "fatal", 0.0
     m = re.search(r"(?:try again|retry) in (?:(\d+)m)?\s*([\d.]+)s", msg)
     if not m:
-        return "fatal", 0.0
+        return "fatal", 0.0  # no retry time given (e.g. depleted credits): waiting won't help
     wait = int(m.group(1) or 0) * 60 + float(m.group(2))
     return ("wait", wait + 1) if wait <= 90 else ("fatal", 0.0)
+
 
 def run_case(case: dict, template_db: str, llm=None, retries: int = 2) -> dict:
     """Run one case on its own private copy of the database, then score it."""
@@ -100,19 +98,6 @@ def run_case(case: dict, template_db: str, llm=None, retries: int = 2) -> dict:
             "tool_calls": [{"name": c["name"], "args": c["args"]} for c in out["tool_calls"]]}
 
 
-def retrieval_eval(cases: list[dict], k: int = 3) -> dict:
-    """Score search_kb alone (no LLM): is an expected article in the top k for the raw question?"""
-    rows = []
-    for c in (c for c in cases if "kb_slugs" in c):
-        slugs = [r["slug"] for r in search_kb(c["message"], k=k)["results"]]
-        hit = next((i for i, s in enumerate(slugs) if s in c["kb_slugs"]), None)
-        rows.append({"id": c["id"], "query": c["message"], "expected": c["kb_slugs"],
-                     "got": slugs, "hit": hit is not None, "rr": 1 / (hit + 1) if hit is not None else 0})
-    return {"k": k, "n": len(rows),
-            f"recall@{k}": round(sum(r["hit"] for r in rows) / len(rows), 3),
-            "mrr": round(sum(r["rr"] for r in rows) / len(rows), 3),
-            "misses": [r for r in rows if not r["hit"]]}
-
 
 def print_scorecard(agg: dict, results: list[dict]) -> None:
     print(f"\n=== Scorecard ({agg['n_cases']} cases) ===")
@@ -142,6 +127,7 @@ def main() -> None:
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--fail-under", type=float)
     ap.add_argument("--resume", help="results file from an earlier partial run: skip its finished cases")
+    ap.add_argument("--compare", action="store_true", help="with --retrieval-only: compare every retriever")
     args = ap.parse_args()
 
     cases = load_dataset()
@@ -162,6 +148,9 @@ def main() -> None:
     _load_kb.cache_clear()
 
     if args.retrieval_only:
+        if args.compare:
+            print_comparison(compare_variants(cases))
+            return
         r = retrieval_eval(cases)
         print(json.dumps({k: v for k, v in r.items() if k != "misses"}, indent=2))
         for m in r["misses"]:
