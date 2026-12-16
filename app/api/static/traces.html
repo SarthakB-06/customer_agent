@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Agent traces</title>
+  <style>
+    body { font: 15px system-ui; max-width: 1000px; margin: 32px auto; padding: 0 16px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; border-bottom: 1px solid #ddd; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>Recent agent requests</h1>
+  <p><a href="/">Back to chat</a></p>
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th><th>Duration</th><th>Steps</th>
+        <th>Tools</th><th>Guardrails</th><th>Escalated</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script>
+    async function refresh() {
+      const response = await fetch("/api/traces");
+      const data = await response.json();
+      const rows = document.querySelector("#rows");
+      rows.replaceChildren();
+
+      for (const item of data.results) {
+        const tr = document.createElement("tr");
+        const values = [
+          new Date(item.time * 1000).toLocaleString(),
+          `${item.duration_ms} ms`,
+          String(item.steps),
+          item.tools.join(", ") || "—",
+          item.guardrails.join(", ") || "—",
+          item.escalated ? "Yes" : "No"
+        ];
+        for (const value of values) {
+          const td = document.createElement("td");
+          td.textContent = value;
+          tr.appendChild(td);
+        }
+        rows.appendChild(tr);
+      }
+    }
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

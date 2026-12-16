@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DB_PATH: /app/runtime/orders.db
+      KB_DIR: /app/data/kb
+      DEMO_CUSTOMER_EMAIL: aarav.mehta@example.com
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - agent_data:/app/runtime
+
+volumes:
+  agent_data:

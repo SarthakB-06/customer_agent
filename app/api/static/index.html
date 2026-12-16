@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Support Agent Demo</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="app">
+
+    <section id="login-screen" class="screen">
+      <div class="card">
+        <h1>Support Agent — Demo</h1>
+        <p class="muted">Sign in as a demo customer to start a chat.</p>
+
+        <label for="customer-select">Demo customers</label>
+        <select id="customer-select">
+          <option value="">Loading…</option>
+        </select>
+
+        <label for="email-input">Or enter an email</label>
+        <input id="email-input" type="email" placeholder="jane.doe@example.com" autocomplete="off" />
+
+        <button id="login-btn">Sign in</button>
+        <p id="login-error" class="error" hidden></p>
+      </div>
+    </section>
+
+    <section id="chat-screen" class="screen" hidden>
+      <header class="chat-header">
+        <div>
+          <strong id="customer-name"></strong>
+          <span class="muted" id="customer-email"></span>
+        </div>
+        <button id="logout-btn" class="secondary">Sign out</button>
+      </header>
+
+      <div id="messages" class="messages"></div>
+
+      <div id="samples" class="samples"></div>
+
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" maxlength="1000" placeholder="Ask about an order, refund, or policy…" autocomplete="off" />
+        <button type="submit">Send</button>
+      </form>
+    </section>
+
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -23,3 +23,20 @@ def redact_cards(text: str) -> str:
         digits = re.sub(r"\D", "", m.group())
         return CARD_PLACEHOLDER if 13 <= len(digits) <= 19 and _luhn_ok(digits) else m.group()
     return _CANDIDATE.sub(sub, text)
+
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+EMAIL_PLACEHOLDER = "[email removed]"
+
+
+def redact_emails(text: str) -> str:
+    """Replace email addresses. Used for session history / logs, not for the live
+    tool-calling path (tools still need the authenticated email to do their job)."""
+    return _EMAIL.sub(EMAIL_PLACEHOLDER, text)
+
+
+def redact_for_logs(text: str) -> str:
+    """Belt-and-suspenders redaction for anything that lands in session history or
+    request logs: card numbers first (so a card number embedded next to an email
+    doesn't confuse either regex), then emails."""
+    return redact_emails(redact_cards(text))

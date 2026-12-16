@@ -47,7 +47,16 @@ class Settings(BaseSettings):
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     dense_min_score: float = 0.0         # drop dense hits below this cosine (0 = keep all)
     rrf_pool: int = 10                   # how many hits each ranker contributes to fusion
-    rerank_candidates: int = 6           # how many fused hits the reranker re-scores
+    rerank_candidates: int = 6    
+    
+    
+    # API / web UI
+    demo_mode: bool = True               # exposes GET /demo/customers for the UI's login dropdown
+    session_ttl_minutes: int = 30
+    max_sessions: int = 1000
+    max_history_turns: int = 10          # conversation turns kept per session (human+ai pairs)
+    rate_limit_per_minute: int = 10      # per-session chat requests
+    log_messages: bool = False           # if True, logs redacted message text; if False, logs metadata only       # how many fused hits the reranker re-scores
 
 
 @lru_cache
