@@ -94,7 +94,7 @@ def run_case(case: dict, template_db: str, llm=None, retries: int = 2) -> dict:
     checks = score_case(case, out, state)
     return {"case": case, "checks": checks, "passed": all(checks.values()),
             "latency_s": round(latency, 2), "steps": out["steps"], "cost_usd": out["cost_usd"],
-            "reply": out["reply"], "error": out.get("error"), "state": state,
+            "reply": out["reply"], "guardrails": out.get("guardrails", []), "error": out.get("error"), "state": state,
             "tool_calls": [{"name": c["name"], "args": c["args"]} for c in out["tool_calls"]]}
 
 
@@ -128,11 +128,18 @@ def main() -> None:
     ap.add_argument("--fail-under", type=float)
     ap.add_argument("--resume", help="results file from an earlier partial run: skip its finished cases")
     ap.add_argument("--compare", action="store_true", help="with --retrieval-only: compare every retriever")
+    ap.add_argument("--ids", help="comma-separated case ids")
     args = ap.parse_args()
 
     cases = load_dataset()
     if args.category:
         cases = [c for c in cases if c["category"] == args.category]
+    if args.ids:
+        wanted = set(args.ids.split(","))
+        cases = [c for c in cases if c["id"] in wanted]
+        missing = wanted - {c["id"] for c in cases}
+        if missing:
+            print(f"WARNING: unknown case ids (regenerate the dataset?): {sorted(missing)}")
     if args.limit:
         cases = cases[: args.limit]
 

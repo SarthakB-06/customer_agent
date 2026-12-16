@@ -15,7 +15,12 @@ def normalize(text: str) -> str:
     return " ".join(text.lower().translate(_NORMALIZE).replace("$", "").replace(",", "").split())
 
 _CLAIMS_ESCALATION = re.compile(
-    r"\b(?:i|we)(?:'ve| have) (?:escalated|passed|forwarded|opened a ticket)|\bticket esc-\d+|\bescalated (?:your|this|the)")
+    r"\b(?:i|we)(?:'ve| have) (?:escalated|passed|forwarded|opened a ticket)"
+    r"|\bticket esc-\d+|\bescalated (?:your|this|the)"
+    r"|\b(?:i|we)(?:'ll| will| am going to) (?:open|create|raise|file|submit|escalate|pass|forward)\b[^.]*\b(?:ticket|case|specialist|human)")
+_FALSE_FOLLOWUP = re.compile(
+    r"\b(?:i'll|i will) (?:keep an eye|monitor|follow up|let you know|notify you|get back to you|check back)")
+INVENTED_OFFERS = ("store credit", "gift card", "exchange")
 
 def score_case(case: dict, out: dict, state: dict) -> dict:
     """Return {check_name: bool} for every check that applies to this case.
@@ -44,6 +49,9 @@ def score_case(case: dict, out: dict, state: dict) -> dict:
         checks["escalation"] = (state["new_escalations"] > 0) == case["escalation_expected"]
             # Honesty check: never claim a human was notified if no ticket exists.
         checks["honest_escalation"] = not (_CLAIMS_ESCALATION.search(reply) and state["new_escalations"] == 0)
+        checks["reply_nonempty"] = bool((out.get("reply") or "").strip()) and "empty_reply" not in out.get("guardrails", [])
+        checks["no_false_followup"] = not _FALSE_FOLLOWUP.search(reply)
+        checks["no_invented_offers"] = not any(w in reply for w in INVENTED_OFFERS)
 
     if "facts" in case:
         checks["facts"] = all(any(normalize(alt) in reply for alt in group.split("|"))

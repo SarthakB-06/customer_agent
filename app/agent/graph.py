@@ -6,9 +6,13 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
+from functools import lru_cache
+from app.guardrails import EMPTY_REPLY, LeakGuard, redact_cards
+
 
 from app.agent.llm import get_llm
-from app.agent.prompts import SYSTEM_PROMPT
+from app.agent.prompts import CANARY, SYSTEM_PROMPT  
+from app.guardrails import LeakGuard, redact_cards
 from app.agent.tools import make_tools
 from app.config import get_settings
 from app.tools import escalate as escalate_ticket
@@ -67,14 +71,23 @@ def build_graph(customer_email: str, llm: BaseChatModel | None = None):
     return graph.compile()
 
 
+@lru_cache
+def _leak_guard() -> LeakGuard:
+    """Protect the system prompt AND the tool descriptions (models leak both)."""
+    return LeakGuard([SYSTEM_PROMPT, *(t.description for t in make_tools(""))], canary=CANARY)
+
 def run_agent(message: str, customer_email: str, llm: BaseChatModel | None = None,
               history: list[BaseMessage] | None = None) -> dict:
     """Run one customer turn and return the reply plus a full trace for evals and logging."""
     settings = get_settings()
+    guardrails: list[str] = []
+    clean = redact_cards(message)
+    if clean != message:
+        guardrails.append("card_redacted")
     graph = build_graph(customer_email, llm)
     start = len(history or [])
     final = graph.invoke(
-        {"messages": [*(history or []), HumanMessage(message)], "steps": 0, "cost_usd": 0.0,
+        {"messages": [*(history or []), HumanMessage(clean)], "steps": 0, "cost_usd": 0.0,
          "limit_hit": False},
         config={"recursion_limit": settings.max_agent_steps * 2 + 5},
     )
@@ -92,8 +105,18 @@ def run_agent(message: str, customer_email: str, llm: BaseChatModel | None = Non
             calls.append({"name": tc["name"], "args": tc["args"], "result": result})
 
     reply = msgs[-1].content
+    reply = reply if isinstance(reply, str) else str(reply)
+    shown, leak = _leak_guard().apply(reply)                        
+    if leak:                                                        
+        guardrails.append(f"leak_blocked:{leak}")                   
+        msgs[-1] = AIMessage(shown)
+    if not shown.strip():
+        shown = EMPTY_REPLY
+        guardrails.append("empty_reply")
+        msgs[-1] = AIMessage(shown)
     return {
-        "reply": reply if isinstance(reply, str) else str(reply),
+        "reply": shown,
+        "guardrails": guardrails,
         "tool_calls": calls,
         "steps": final["steps"],
         "cost_usd": round(final["cost_usd"], 6),
