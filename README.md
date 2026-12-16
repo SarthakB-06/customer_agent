@@ -170,7 +170,7 @@ EC2, Docker Compose, persistent SQLite volume, one worker, and private SSH tunne
 | Task success (77-case eval) | Baseline | 80.5% |
 | Task success (77-case eval) | After normalization fix + prompt tightening | 89.6% |
 | Task success (77-case eval) | Refund / safety-critical checks | 100% |
-| Task success (95-case eval) | gpt-oss-120b, 31 cases (caveat: may mix with a resumed 20b partial) | 100% |
+| Task success (77-case eval) | gpt-oss-120b, 31 cases (caveat: may mix with a resumed 20b partial) | 100% |
 | Retrieval (25 queries) | Keyword — recall@3 / MRR | 76% / 0.64 |
 | Retrieval (25 queries) | BM25 — recall@3 / MRR | 68% / 0.66 |
 | Retrieval (25 queries) | Hybrid (BM25 + dense, RRF) — recall@3 / MRR | **84% / 0.78** |
